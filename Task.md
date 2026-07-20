@@ -3,7 +3,7 @@
 **Projeto:** restask
 **Roadmap:** Nível 2 — item 5
 **Repo:** `github.com/Vitorio-Pereira/restask`
-**Status geral:** 🟡 Em andamento — infra, setup Go e model concluídos; próximo: migration
+**Status geral:** 🟡 Em andamento — infra, setup Go, model e migration concluídos; repository quase pronto (falta pool de conexão e teste real); próximo: Service
 
 ---
 
@@ -51,24 +51,29 @@ Construir uma API REST de gerenciamento de tarefas (CRUD completo), com persist�
 - [x] Tags JSON (`json:"..."`) em snake_case
 - **Critério de pronto:** `go build ./...` passa; struct revisada por Claude ✅
 
-### 4. Migration — 🔲 Não iniciada
-- [x] Definir onde as migrations vivem (pasta `migrations/` + ferramenta — decidir se roda manual via `psql` ou lib tipo `golang-migrate`)
-- [x] `CREATE TABLE tasks` com `id UUID PRIMARY KEY` (sem `DEFAULT` — gerado em Go), `title`, `status`, `created_at`, `updated_at`
-- [x] Índices, se necessário (ex: por `status`, se for filtrar bastante)
-- **Critério de pronto:** tabela criada no container, confirmada via `\d tasks` no `psql`
+### 4. Migration — ✅ Concluída
+- [x] Definir onde as migrations vivem (pasta `migrations/` + `golang-migrate`, `-seq`)
+- [x] `CREATE TYPE task_status AS ENUM` + `CREATE TABLE tasks` com `id UUID PRIMARY KEY`, `title`, `status`, `created_at DEFAULT NOW()`, `updated_at`
+- [x] `down.sql` com ordem reversa (`DROP TABLE` antes de `DROP TYPE`)
+- **Critério de pronto:** tabela criada no container, confirmada via `\d tasks` no `psql` ✅
 
-### 5. Repository (`internal/repository/task_repository.go`) — 🔲 Não iniciada
-- [ ] Interface `TaskRepository` (métodos: `Create`, `GetByID`, `List`, `Update`, `Delete`)
-- [ ] Implementação com `database/sql` + `pgx/stdlib`
-- [ ] `sql.Open` + configuração de pool (`SetMaxOpenConns`, `SetMaxIdleConns` — discutir valores)
-- [ ] Tratamento de erro `sql.ErrNoRows` (registro não encontrado)
-- **Critério de pronto:** testado isoladamente (via `main.go` temporário ou teste unitário) contra o Postgres real
+### 5. Repository (`internal/repository/task_repository.go`) — 🟡 Quase concluída
+- [x] Interface `TaskRepository` (`Create`, `GetByID`, `GetByTitle`, `List`, `Update`, `Delete`)
+- [x] Implementação com `database/sql` + `pgx/stdlib` (6 métodos, `go build ./...` limpo)
+- [ ] `sql.Open` + configuração de pool (`SetMaxOpenConns`, `SetMaxIdleConns`) — pendente, entra no `main.go`
+- [x] Tratamento de erro: `ErrTaskNotFound` (via `sql.ErrNoRows` e `RowsAffected == 0`), `ErrNoFieldsToUpdate`
+- [x] `Update` com SQL dinâmico (`UpdateTaskParams` com campos ponteiro, `setClauses`/`args`/`argPos`)
+- **Critério de pronto:** testado isoladamente contra o Postgres real — **pendente**, só compilou até agora, ainda não rodou de fato
 
-### 6. Service (`internal/service/task_service.go`) — 🔲 Não iniciada
-- [ ] Validação de entrada (ex: título vazio, tamanho máximo)
-- [ ] Geração do UUID v7 (`uuid.NewV7()`) antes de chamar o repository
-- [ ] Regras de transição de status, se houver (ex: não voltar de `done` pra `pending`? — a decidir)
-- **Critério de pronto:** cobre os casos de erro de validação sem tocar em SQL ou HTTP diretamente
+### 6. Service (`internal/service/task_service.go`) — ✅ Concluída
+- [x] Validação de entrada (título vazio/só espaço, via `strings.TrimSpace` + `ErrEmptyTitle`)
+- [x] Geração do UUID v7 (`uuid.NewV7()`) antes de chamar o repository
+- [x] Status inicial `StatusPending` definido no `Create`
+- [x] Delegação pura em `List`, `GetByID`, `GetByTitle`, `Delete`
+- [x] `Update` converte `service.UpdateTaskParams` → `repository.UpdateTaskParams`, valida título condicionalmente
+- **Critério de pronto:** cobre os casos de erro de validação sem tocar em SQL ou HTTP diretamente ✅
+
+> **Feature futura (fora do escopo do CRUD atual):** job de limpeza automática — deletar tasks com status `done` após um período de retenção (ex: mês a mês), via goroutine + `time.Ticker` ou job separado. Decisão consciente de **não** fazer auto-delete síncrono ao marcar `done` (perderia histórico e criaria risco de exclusão acidental).
 
 ### 7. Handler (`internal/handler/task_handler.go`) — 🔲 Não iniciada
 - [ ] Rotas: `POST /tasks`, `GET /tasks`, `GET /tasks/{id}`, `PUT /tasks/{id}`, `DELETE /tasks/{id}`
